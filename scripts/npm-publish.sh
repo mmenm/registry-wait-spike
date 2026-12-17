@@ -35,5 +35,5 @@ if [[ "$delay" != 0 ]]; then echo "$(now) waiting $delay s before publishing"; s
 npmrc="$(mktemp)"
 printf '//npm.pkg.github.com/:_authToken=%s\n' "$GH_TOKEN" >"$npmrc"
 echo "$(now) publishing $package@$version to $registry"
-NPM_CONFIG_USERCONFIG="$npmrc" npm publish --ignore-scripts --registry="$registry" -- "$archive"
+NPM_CONFIG_USERCONFIG="$npmrc" npm publish --ignore-scripts --registry="$registry" --tag=latest -- "$archive"
 echo "$(now) npm publish returned"
