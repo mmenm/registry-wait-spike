@@ -1,4 +1,4 @@
-# Shared by the npm scripts. Reads the package document through the path npm
+# Shared by the npm scripts. Reads the abbreviated package document npm install
 # reads, without cache, with the workflow token for GitHub Packages.
 registry="$(jq -er .registry <<<"$NPM")"
 package="$(jq -er .package <<<"$NPM")"
@@ -12,7 +12,7 @@ now() { date -u +%FT%T.%3NZ; }
 # Writes the package document to $1 and prints the HTTP status.
 packument() {
   curl --silent --show-error --retry 3 --max-time 60 "${auth[@]}" \
-    --header 'Cache-Control: no-cache' --header 'Accept: application/json' \
+    --header 'Cache-Control: no-cache' --header 'Accept: application/vnd.npm.install-v1+json' \
     --output "$1" --write-out '%{http_code}' "$registry/$encoded"
 }
 # Seconds since $start, and whether $bound seconds have passed.
