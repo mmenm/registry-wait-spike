@@ -7,6 +7,7 @@ file="$(jq -er .file <<<"$NPM")"
 encoded="$(jq -rn --arg p "$package" '$p | @uri')"
 auth=()
 if [[ "$registry" == https://npm.pkg.github.com ]]; then auth=(--header "Authorization: Bearer $GH_TOKEN"); fi
+# The fixture registry needs no token to read.
 staged_sha256="$(jq -er --arg f "$file" '.[] | select(.name == $f) | .sha256' <<<"$STAGED")"
 now() { date -u +%FT%T.%3NZ; }
 # Writes the package document to $1 and prints the HTTP status.

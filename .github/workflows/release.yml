@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       scenario:
-        description: ghp publishes a new version to GitHub Packages' npm registry; public and public-mismatch read npmjs and crates.io only and publish nothing
+        description: ghp publishes a new version to GitHub Packages' npm registry, and ghp-duplicate then uploads it again as a retry in the propagation window would; public and public-mismatch read npmjs and crates.io only and publish nothing
         required: true
         type: choice
-        options: [ghp, public, public-mismatch]
+        options: [ghp, ghp-duplicate, public, public-mismatch]
       fail:
         description: none; after-publish fails the npm publish job on attempt 1 after it published; served fails the npm served job on attempt 1 after it confirmed
         type: choice
@@ -63,7 +63,7 @@ jobs:
 
   publish-crates-io:
     needs: build
-    if: inputs.scenario != 'ghp'
+    if: ${{ !startsWith(inputs.scenario, 'ghp') }}
     permissions:
       contents: read
       id-token: write

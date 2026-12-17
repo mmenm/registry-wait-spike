@@ -10,7 +10,7 @@ scenario="$1" out="$2"
 mkdir -p "$out"
 fetch() { curl --fail --silent --show-error --retry 3 --location --output "$2" "$1"; }
 case "$scenario" in
-  ghp)
+  ghp|ghp-duplicate)
     version="0.0.$GITHUB_RUN_ID"
     package="@mmenm/registry-wait-spike"
     dir="$(mktemp -d)"

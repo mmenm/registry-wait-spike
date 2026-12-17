@@ -1,0 +1,38 @@
+# Runs the publishers against the fixture registry, whose listing lags its
+# uploads, with the Cargo and npm versions the release chain pins.
+name: Fixtures
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scenario:
+    name: ${{ matrix.scenario }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario:
+          - npm-unlisted-retry
+          - npm-lost-reply
+          - crates-delayed-first
+          - crates-second-fails
+          - crates-unlisted-retry
+          - crates-dependent-unlisted
+          - crates-tampered-download
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: rustup toolchain install 1.90.0 --profile minimal && cargo --version && npm --version
+      - run: bash scripts/fixture-scenario.sh "${{ matrix.scenario }}"

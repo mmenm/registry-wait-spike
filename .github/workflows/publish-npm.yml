@@ -36,6 +36,14 @@ jobs:
           DELAY: ${{ inputs.delay }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/npm-publish.sh "$NPM" "$STAGED" "$RUNNER_TEMP/staged" "$DELAY"
+      - name: Upload again, as a retry that does not see the version listed yet
+        if: inputs.scenario == 'ghp-duplicate'
+        env:
+          NPM: ${{ inputs.npm }}
+          STAGED: ${{ inputs.staged }}
+          GH_TOKEN: ${{ github.token }}
+          FORCE_PUBLISH: '1'
+        run: bash scripts/npm-publish.sh "$NPM" "$STAGED" "$RUNNER_TEMP/staged" 0
       - name: Fail on attempt 1 after publishing
         if: inputs.fail == 'after-publish' && github.run_attempt == '1'
         run: |

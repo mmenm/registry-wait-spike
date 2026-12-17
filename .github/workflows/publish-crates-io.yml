@@ -25,6 +25,7 @@ jobs:
         env:
           CRATES: ${{ inputs.crates }}
           STAGED: ${{ inputs.staged }}
+          REGISTRY: '{"index": "https://index.crates.io", "cargo": "crates-io", "workspace": ""}'
         run: bash scripts/crates-publish.sh "$CRATES" "$STAGED"
 
   served:
