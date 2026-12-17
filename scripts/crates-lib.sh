@@ -1,7 +1,7 @@
 # Shared by the crates.io scripts. REGISTRY names the sparse index Cargo
 # reads, its name for Cargo, and the Cargo workspace that publishes:
 # {"index": "https://index.crates.io", "cargo": "crates-io", "workspace": ""}.
-index_url="$(jq -er .index <<<"${REGISTRY:-null}" 2>/dev/null || echo https://index.crates.io)"
+index_url="$(jq -er .index <<<"${REGISTRY:-null}" 2>/dev/null)" || index_url=https://index.crates.io
 index_path() {
   local lower="${1,,}"
   case "${#lower}" in
