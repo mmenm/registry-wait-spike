@@ -1,0 +1,7 @@
+{
+  "name": "@mmenm/registry-wait-fixture",
+  "version": "0.1.0",
+  "description": "Scratch package for wyrd-company/intentional-release#123",
+  "main": "index.js",
+  "license": "UNLICENSED"
+}
