@@ -1,0 +1,82 @@
+name: Publish npm
+
+on:
+  workflow_call:
+    inputs:
+      scenario: { type: string, required: true }
+      npm: { type: string, required: true }
+      staged: { type: string, required: true }
+      fail: { type: string, required: true }
+      delay: { type: string, required: true }
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: staged
+          path: ${{ runner.temp }}/staged
+      - name: Show the OIDC claims a registry would read
+        run: bash scripts/oidc-claims.sh 'npm:registry.npmjs.org'
+      - name: Publish unless the version is already there
+        env:
+          NPM: ${{ inputs.npm }}
+          STAGED: ${{ inputs.staged }}
+          DELAY: ${{ inputs.delay }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/npm-publish.sh "$NPM" "$STAGED" "$RUNNER_TEMP/staged" "$DELAY"
+      - name: Fail on attempt 1 after publishing
+        if: inputs.fail == 'after-publish' && github.run_attempt == '1'
+        run: |
+          echo "::error::Injected failure after the publish, attempt $GITHUB_RUN_ATTEMPT"
+          exit 1
+
+  served-early:
+    name: Served (polling before the publish)
+    if: inputs.delay != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - env:
+          NPM: ${{ inputs.npm }}
+          STAGED: ${{ inputs.staged }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/npm-served.sh "$NPM" "$STAGED" 600
+
+  served:
+    name: Served
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - env:
+          NPM: ${{ inputs.npm }}
+          STAGED: ${{ inputs.staged }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/npm-served.sh "$NPM" "$STAGED" 600
+      - name: Fail on attempt 1 after confirming
+        if: inputs.fail == 'served' && github.run_attempt == '1'
+        run: |
+          echo "::error::Injected failure after the served check, attempt $GITHUB_RUN_ATTEMPT"
+          exit 1

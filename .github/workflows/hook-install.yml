@@ -1,0 +1,25 @@
+name: Hook install
+
+on:
+  workflow_call:
+    inputs:
+      scenario: { type: string, required: true }
+      npm: { type: string, required: true }
+
+permissions: {}
+
+jobs:
+  install:
+    name: Install from the registry
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - env:
+          NPM: ${{ inputs.npm }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/hook-install.sh "$NPM"

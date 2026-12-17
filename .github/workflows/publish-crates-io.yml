@@ -1,0 +1,43 @@
+name: Publish crates.io
+
+on:
+  workflow_call:
+    inputs:
+      crates: { type: string, required: true }
+      staged: { type: string, required: true }
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Show the OIDC claims a registry would read
+        run: bash scripts/oidc-claims.sh 'crates.io'
+      - name: Publish unless the version is already there
+        env:
+          CRATES: ${{ inputs.crates }}
+          STAGED: ${{ inputs.staged }}
+        run: bash scripts/crates-publish.sh "$CRATES" "$STAGED"
+
+  served:
+    name: Served
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - env:
+          CRATES: ${{ inputs.crates }}
+          STAGED: ${{ inputs.staged }}
+        run: bash scripts/crates-served.sh "$CRATES" "$STAGED" 600

@@ -1,0 +1,93 @@
+# Scratch spike for wyrd-company/intentional-release#123: one run publishes to
+# an npm and a crates.io registry from called workflows, waits inside the run
+# until each registry serves the version and its bytes match the staged
+# digests, and is retried with Re-run failed jobs.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: ghp publishes a new version to GitHub Packages' npm registry; public and public-mismatch read npmjs and crates.io only and publish nothing
+        required: true
+        type: choice
+        options: [ghp, public, public-mismatch]
+      fail:
+        description: none; after-publish fails the npm publish job on attempt 1 after it published; served fails the npm served job on attempt 1 after it confirmed
+        type: choice
+        options: [none, after-publish, served]
+        default: none
+      delay:
+        description: Seconds the npm publish job waits before publishing, while an early served job already polls
+        type: string
+        default: '0'
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      staged: ${{ steps.stage.outputs.staged }}
+      npm: ${{ steps.stage.outputs.npm }}
+      crates: ${{ steps.stage.outputs.crates }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: stage
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: bash scripts/stage.sh "$SCENARIO" "$RUNNER_TEMP/staged"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: staged
+          path: ${{ runner.temp }}/staged/
+          if-no-files-found: error
+
+  publish-npm:
+    needs: build
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/publish-npm.yml
+    with:
+      scenario: ${{ inputs.scenario }}
+      npm: ${{ needs.build.outputs.npm }}
+      staged: ${{ needs.build.outputs.staged }}
+      fail: ${{ inputs.fail }}
+      delay: ${{ inputs.delay }}
+
+  publish-crates-io:
+    needs: build
+    if: inputs.scenario != 'ghp'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish-crates-io.yml
+    with:
+      crates: ${{ needs.build.outputs.crates }}
+      staged: ${{ needs.build.outputs.staged }}
+
+  # A later step that needs the package: a hook that follows npm installs it
+  # from the registry.
+  hook-install:
+    needs: [build, publish-npm]
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/hook-install.yml
+    with:
+      scenario: ${{ inputs.scenario }}
+      npm: ${{ needs.build.outputs.npm }}
+
+  end:
+    needs: [build, publish-npm, publish-crates-io, hook-install]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: echo "end ran at attempt $GITHUB_RUN_ATTEMPT, $(date -u +%FT%T.%3NZ)"
