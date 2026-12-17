@@ -19,6 +19,8 @@ jobs:
         scenario:
           - npm-unlisted-retry
           - npm-lost-reply
+          - npm-client-duplicate
+          - npm-tarball-late
           - crates-delayed-first
           - crates-second-fails
           - crates-unlisted-retry

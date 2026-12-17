@@ -50,9 +50,10 @@ if NPM_CONFIG_USERCONFIG="$npmrc" npm publish --ignore-scripts --registry="$regi
   echo "$(now) npm publish returned"
 else
   cat "$out"
-  # npmjs answers 403 "You cannot publish over the previously published
-  # versions", and GitHub Packages' npm registry gives the same message.
-  if grep -Eqi 'cannot publish over the previously published versions' "$out"; then
+  # npm refuses a version it already holds with this message for that exact
+  # version: its client before uploading, when its own read lists the version,
+  # and the registry with 403 when it holds the version and did not list it.
+  if grep -Fq "You cannot publish over the previously published versions: $version." "$out"; then
     echo "$(now) $registry already holds $package@$version from an earlier upload. Not publishing again: served checks the bytes it serves."
   else
     echo "::error::npm publish of $package@$version failed."

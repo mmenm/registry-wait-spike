@@ -10,6 +10,10 @@ Faults, each naming packages (npm names or crate names), comma separated:
   --lose-first-reply  store the first upload, then answer 500, as a lost reply
   --refuse-first      refuse the first upload with 500 and store nothing
   --tamper-download   serve other bytes for the archive than were uploaded
+--tarball-delay S answers an npm tarball 404 until S seconds after the upload,
+so the listing comes before the download. --hide-from-curl N hides every npm
+version from the first N package-document reads by curl, while npm's client
+sees them, so the workflow's read and npm's own read disagree.
 Duplicate uploads get the registries' own answers: npmjs's 403 "You cannot
 publish over the previously published versions" and crates.io's 400
 "crate version `x` is already uploaded" (rust-lang/crates.io
@@ -35,10 +39,13 @@ parser.add_argument("--delay", type=float, default=0)
 parser.add_argument("--lose-first-reply", default="")
 parser.add_argument("--refuse-first", default="")
 parser.add_argument("--tamper-download", default="")
+parser.add_argument("--tarball-delay", type=float, default=0)
+parser.add_argument("--hide-from-curl", type=int, default=0)
 args = parser.parse_args()
 names = lambda value: {n for n in value.split(",") if n}
 LOSE, REFUSE, TAMPER = names(args.lose_first_reply), names(args.refuse_first), names(args.tamper_download)
 uploads_seen = {}
+curl_reads = [0]
 lock = threading.Lock()
 npm = {}  # name -> version -> {"tarball": bytes, "at": float, "manifest": dict, "file": str}
 crates = {}  # lowercase name -> version -> {"crate": bytes, "at": float, "entry": dict}
@@ -98,6 +105,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # npm -----------------------------------------------------------------
     def npm_document(self, name):
+        if self.headers.get("User-Agent", "").startswith("curl/"):
+            with lock:
+                curl_reads[0] += 1
+                hidden = curl_reads[0] <= args.hide_from_curl
+            if hidden:
+                log(f"npm hid {name} from curl read {curl_reads[0]} (injected)")
+                return None
         versions = {v: r for v, r in npm.get(name, {}).items() if listed(r)}
         if not versions:
             return None
@@ -121,6 +135,8 @@ class Handler(BaseHTTPRequestHandler):
             name = urllib.parse.unquote(name)
             for r in npm.get(name, {}).values():
                 if r["file"] == file:
+                    if time.time() - r["at"] < args.tarball_delay:
+                        return self.reply(404, {"error": "not found (injected tarball delay)"})
                     data = r["tarball"]
                     if name in TAMPER:
                         data = data + b"tampered"
@@ -237,5 +253,5 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(404, {"error": "not found"})
 
 
-log(f"fixture registry on port {args.port}, listing delay {args.delay}s, lose={sorted(LOSE)} refuse={sorted(REFUSE)} tamper={sorted(TAMPER)}")
+log(f"fixture registry on port {args.port}, listing delay {args.delay}s, tarball delay {args.tarball_delay}s, hide from curl {args.hide_from_curl}, lose={sorted(LOSE)} refuse={sorted(REFUSE)} tamper={sorted(TAMPER)}")
 ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

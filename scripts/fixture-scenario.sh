@@ -19,6 +19,8 @@ expect=finish
 case "$scenario" in
   npm-unlisted-retry) flags=(--delay 30); first=(env INJECT_FAIL_AFTER_UPLOAD=1) ;;
   npm-lost-reply) flags=(--delay 30 --lose-first-reply @mmenm/registry-wait-fixture); first=() ;;
+  npm-client-duplicate) flags=(--delay 0 --hide-from-curl 3); first=(env INJECT_FAIL_AFTER_UPLOAD=1) ;;
+  npm-tarball-late) flags=(--delay 0 --tarball-delay 20); first=() ;;
   crates-delayed-first) flags=(--delay 75); first=() ;;
   crates-second-fails) flags=(--delay 5 --refuse-first spike-cli); first=() ;;
   crates-unlisted-retry) flags=(--delay 40 --lose-first-reply spike-core); first=() ;;
