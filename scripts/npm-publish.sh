@@ -44,15 +44,15 @@ if [[ "$registry" == https://npm.pkg.github.com ]]; then
 else
   printf '//%s/:_authToken=fixture\n' "${registry#http://}" >"$npmrc"
 fi
-echo "$(now) publishing $package@$version to $registry (installer path: HTTP $status, version not listed)"
+echo "$(now) publishing $package@$version to $registry (installer path: HTTP $status, listed: $present)"
 if NPM_CONFIG_USERCONFIG="$npmrc" npm publish --ignore-scripts --registry="$registry/" --tag=latest -- "$archive" >"$out" 2>&1; then
   cat "$out"
   echo "$(now) npm publish returned"
 else
   cat "$out"
   # npmjs answers 403 "You cannot publish over the previously published
-  # versions"; GitHub Packages answers 409 Conflict.
-  if grep -Eqi 'cannot publish over (the previously published versions|existing version)|409 Conflict' "$out"; then
+  # versions", and GitHub Packages' npm registry gives the same message.
+  if grep -Eqi 'cannot publish over the previously published versions' "$out"; then
     echo "$(now) $registry already holds $package@$version from an earlier upload. Not publishing again: served checks the bytes it serves."
   else
     echo "::error::npm publish of $package@$version failed."
