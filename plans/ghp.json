@@ -1,0 +1,13 @@
+{
+  "targets": {
+    "npm": {
+      "kind": "npm",
+      "release_unit": "spike",
+      "follows": [],
+      "consumer_path": {
+        "registry": "https://npm.pkg.github.com",
+        "packages": ["@mmenm/registry-wait-spike"]
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "targets": {
+    "crates-io": {
+      "kind": "crates-io",
+      "release_unit": "intentional",
+      "follows": [],
+      "consumer_path": {
+        "registry": "https://index.crates.io",
+        "packages": ["intentional-core", "intentional-cli"]
+      }
+    },
+    "npm": {
+      "kind": "npm",
+      "release_unit": "intentional",
+      "follows": [],
+      "consumer_path": {
+        "registry": "https://registry.npmjs.org",
+        "packages": ["@wyrd-company/intentional"]
+      }
+    }
+  }
+}

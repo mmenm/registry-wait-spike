@@ -1,0 +1,212 @@
+# Scratch run for wyrd-company/intentional-release#123, build stage: runs the
+# release chain template's rendered npm and crates.io publisher scripts
+# (.github/actions/intentional-release/publish/, copied unchanged from a
+# render of the template) in jobs shaped as publish-npm.yml and
+# publish-crates-io.yml render them, then a hook and an end, and is retried
+# with Re-run failed jobs.
+#
+# ghp publishes a new version of @mmenm/registry-wait-spike to GitHub
+# Packages' npm registry. The harness gives npm and curl the workflow token
+# in ~/.npmrc and ~/.curlrc, which GitHub Packages needs and npmjs does not;
+# the scripts are unchanged. public stages the Intentional CLI 0.6.3 packages
+# as npmjs and crates.io serve them and runs only the read-only steps against
+# them: the crates check and both served jobs. It publishes nothing.
+name: Template publishers
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        type: choice
+        options: [ghp, public]
+        required: true
+      fail:
+        description: after-publish fails the npm publish job on attempt 1 after its step; served fails the npm served job on attempt 1 after its step
+        type: choice
+        options: [none, after-publish, served]
+        default: none
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      staged: ${{ steps.stage.outputs.staged }}
+      version: ${{ steps.stage.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: stage
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          out="$RUNNER_TEMP/staged"
+          mkdir -p "$out/npm" "$out/crates-io"
+          fetch() { curl --fail --silent --show-error --retry 3 --location --output "$2" "$1"; }
+          if [[ "$SCENARIO" == ghp ]]; then
+            version="0.0.$GITHUB_RUN_ID"
+            dir="$(mktemp -d)"
+            jq -n --arg version "$version" --arg repo "https://github.com/$GITHUB_REPOSITORY.git" '{
+              name: "@mmenm/registry-wait-spike", version: $version,
+              description: "Scratch package for wyrd-company/intentional-release#123",
+              main: "index.js", license: "UNLICENSED", repository: {type: "git", url: $repo}
+            }' >"$dir/package.json"
+            printf 'module.exports = %s;\n' "$(jq -n --arg v "$version" '$v')" >"$dir/index.js"
+            (cd "$dir" && npm pack --silent --pack-destination "$out/npm" >/dev/null)
+          else
+            version=0.6.3
+            fetch https://registry.npmjs.org/@wyrd-company/intentional/-/intentional-0.6.3.tgz "$out/npm/wyrd-company-intentional-0.6.3.tgz"
+            fetch https://static.crates.io/crates/intentional-core/0.6.3/download "$out/crates-io/intentional-core-0.6.3.crate"
+            fetch https://static.crates.io/crates/intentional-cli/0.6.3/download "$out/crates-io/intentional-cli-0.6.3.crate"
+          fi
+          # The staged files as build.yml outputs them.
+          staged="$(cd "$out" && find . -type f | sort | while read -r file; do
+            jq -nc --arg target "${file:2}" --arg sha "$(sha256sum <"$file" | cut -d' ' -f1)" '{target: ($target | split("/")[0]), name: ($target | split("/")[1]), sha256: $sha}'
+          done | jq -sc 'group_by(.target) | map({key: .[0].target, value: {files: map({name, sha256})}}) | {targets: from_entries}')"
+          echo "staged=$staged" >>"$GITHUB_OUTPUT"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "$staged" | jq .
+      - uses: actions/upload-artifact@v6
+        with:
+          name: staged-npm-tarballs
+          path: ${{ runner.temp }}/staged/npm/
+          if-no-files-found: error
+
+  # As publish-npm.yml's publish job, against GitHub Packages.
+  publish-npm:
+    needs: build
+    if: inputs.scenario == 'ghp'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: mkdir -p .github/intentional && cp plans/ghp.json .github/intentional/plan.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - working-directory: ${{ runner.temp }}
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org npm@11.21.3
+      - uses: actions/download-artifact@v7
+        with:
+          name: staged-npm-tarballs
+          path: ${{ runner.temp }}/npm-tarballs
+      - name: Give npm and curl the token GitHub Packages needs (harness)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '//npm.pkg.github.com/:_authToken=%s\n' "$GH_TOKEN" >~/.npmrc
+          printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" >~/.curlrc
+      - name: Publish the staged tarballs with trusted publishing
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash .github/actions/intentional-release/publish/npm.sh publish "$RUNNER_TEMP/npm-tarballs"
+      - name: Fail after the publish on attempt 1 (harness)
+        if: inputs.fail == 'after-publish' && github.run_attempt == '1'
+        run: |
+          echo "::error::Injected failure after the publish step, as a runner lost after the registry accepted the upload."
+          exit 1
+
+  # As publish-npm.yml's served job.
+  served-npm:
+    needs: [build, publish-npm]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - env:
+          SCENARIO: ${{ inputs.scenario }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .github/intentional && cp "plans/$SCENARIO.json" .github/intentional/plan.json
+          if [[ "$SCENARIO" == ghp ]]; then
+            # (harness) GitHub Packages needs the token to read.
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" >~/.curlrc
+          fi
+      - name: Check that npm serves the staged tarballs
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          STAGED: ${{ needs.build.outputs.staged }}
+          WAIT_SECONDS: 600
+          POLL_SECONDS: 5
+        run: bash .github/actions/intentional-release/publish/npm.sh served
+      - name: Fail after served on attempt 1 (harness)
+        if: inputs.fail == 'served' && github.run_attempt == '1'
+        run: |
+          echo "::error::Injected failure after the served step."
+          exit 1
+
+  # As publish-crates-io.yml's publish job up to its check, which reads the
+  # index only when crates.io lists every crate, and its served job.
+  crates-io:
+    needs: build
+    if: inputs.scenario == 'public'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: mkdir -p .github/intentional && cp plans/public.json .github/intentional/plan.json
+      - id: check
+        name: Check the crates against crates.io and the staged crates
+        env:
+          STAGED: ${{ needs.build.outputs.staged }}
+          VERSIONS: '{"intentional":"0.6.3"}'
+          CARGO_VERSION: 1.90.0
+        run: bash .github/actions/intentional-release/publish/crates.sh check
+      - name: Refuse to publish (harness)
+        if: steps.check.outputs.unlisted != ''
+        run: |
+          echo "::error::crates.io does not list ${{ steps.check.outputs.unlisted }}; this scratch run publishes nothing there."
+          exit 1
+      - name: Check that crates.io serves the staged crates
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          STAGED: ${{ needs.build.outputs.staged }}
+          WAIT_SECONDS: 600
+          POLL_SECONDS: 5
+        run: bash .github/actions/intentional-release/publish/crates.sh served
+
+  # A release hook that follows npm installs the package from the registry.
+  hook-install:
+    needs: [build, served-npm, crates-io]
+    if: ${{ !failure() && !cancelled() && inputs.scenario == 'ghp' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          printf '@mmenm:registry=https://npm.pkg.github.com/\n//npm.pkg.github.com/:_authToken=%s\n' "$GH_TOKEN" >~/.npmrc
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/hook" "@mmenm/registry-wait-spike@$VERSION"
+          jq -r '"Installed \(.name)@\(.version) from the registry."' "$RUNNER_TEMP/hook/node_modules/@mmenm/registry-wait-spike/package.json"
+
+  end:
+    needs: [build, publish-npm, served-npm, crates-io, hook-install]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: echo "The release ends."
