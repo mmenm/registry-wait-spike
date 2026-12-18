@@ -36,6 +36,8 @@
 # CARGO_VERSION, the pinned Cargo; publish and served with VERSION, the
 # crates' version, which check outputs.
 set -euo pipefail
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/registry-wait.sh"
 
 command="${1:?check, publish or served is required}"
 : "${STAGED:?the staged files, as build.yml outputs them, are required}"
@@ -73,13 +75,6 @@ state_in() {
     | if . == null then "missing" elif .yanked then "yanked " + .cksum else "listed " + .cksum end
   ' "$1"
 }
-answered() {
-  if [[ "$1" == 000 ]]; then
-    echo "gave no answer"
-  else
-    echo "answered HTTP $1"
-  fi
-}
 # Fails for a version the index holds with other bytes than the staged ones.
 refuse_other() {
   local crate="$1" state="$2" staged="$3"
@@ -92,13 +87,12 @@ check() {
   entry="$(mktemp)"
   for crate in "${crates[@]}"; do
     staged="$(staged_of "$crate")"
-    status="$(curl --silent --show-error --retry 3 --max-time 60 --header 'Cache-Control: no-cache' \
-      --output "$entry" --write-out '%{http_code}' -- "$(entry_of "$crate")")" || true
+    read_once status "$(entry_of "$crate")" "$entry" --retry 3 --max-time 60
     case "$status" in
       200) state="$(state_in "$entry")" ;;
       404) state=missing ;;
       *)
-        echo "::error::The index $(answered "${status:-000}") for $crate, so the job cannot tell whether $crate $VERSION is published. Re-run the failed jobs of the release's run."
+        echo "::error::The index $(answered "$status") for $crate, so the job cannot tell whether $crate $VERSION is published. Re-run the failed jobs of the release's run."
         exit 1
         ;;
     esac
@@ -198,8 +192,11 @@ served() {
       fetch status "$index/config.json" "$config"
       if [[ "$status" == 200 ]]; then
         dl="$(jq -er '.dl' "$config")"
-      elif ! pause; then
-        echo "::error::The index's config.json was not served within $WAIT_SECONDS seconds of the first read: $index/config.json $(answered "$status")."
+        continue
+      fi
+      echo "The index's $index/config.json $(answered "$status")."
+      if ! pause; then
+        echo "::error::crates.io did not serve $crate $VERSION within $WAIT_SECONDS seconds of the first read: the index's $index/config.json, which names where Cargo downloads it, $(answered "$status"). Re-run the failed jobs of the release's run to wait again."
         exit 1
       fi
     done
@@ -240,11 +237,7 @@ served() {
 
 case "$command" in
   check) check ;;
-  publish | served)
-    # shellcheck source=/dev/null
-    source "$(dirname "${BASH_SOURCE[0]}")/registry-wait.sh"
-    "$command"
-    ;;
+  publish | served) "$command" ;;
   *)
     echo "::error::Unknown command $command."
     exit 1
